@@ -20,14 +20,30 @@ body {
 }
 
 header {
-    background: #1b242b;
-    padding: 18px;
-    text-align: center;
+    background: #111318;
+    padding: 12px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
     color: #00e676;
     font-size: 22px;
     font-weight: bold;
     border-bottom: 2px solid #00e676;
+    min-height: 86px;
 }
+
+#jarvisLogo {
+    width: 58px;
+    height: 58px;
+    object-fit: cover;
+    border-radius: 12px;
+    background: #000;
+    border: 1px solid #59636b;
+}
+
+#brandText { letter-spacing: .3px; }
+
 
 #voiceStatus {
     text-align: center;
@@ -200,12 +216,13 @@ button:disabled {
 </head>
 <body>
 
-<header>JARVIS AI 🤖</header>
+<header><img id="jarvisLogo" src="jarvis-logo.png" alt="JARVIS AI helmet logo"><span id="brandText">JARVIS AI</span></header>
 
-<div id="voiceStatus">Voice Assistant बंद है</div>
+<div id="voiceStatus" aria-live="polite">Voice Assistant बंद है</div>
 
-<button id="voiceButton" onclick="toggleVoiceMode()">
-🎙️ Voice Assistant चालू करें
+<!-- एक ही Voice ON/OFF टॉगल बटन; अलग ON और OFF बटन नहीं हैं। -->
+<button id="voiceButton" type="button" aria-pressed="false" onclick="toggleVoiceMode()">
+🎙️ Voice ON करें
 </button>
 
 <div class="section">
@@ -213,11 +230,11 @@ button:disabled {
 
     <div id="chatBox">
         <div class="message bot">
-            नमस्ते! मैं JARVIS हूँ। आप क्या जानना चाहेंगे?
+            नमस्ते बॉस! मैं JARVIS AI हूँ। बताइए, आज मैं आपकी क्या मदद करूँ?
     
         </div>
 
-        <div id="loading">JARVIS जवाब तैयार कर रहा है...</div>
+        <div id="loading">JARVIS AI जवाब तैयार कर रहा है...</div>
     </div>
 </div>
 
@@ -287,9 +304,10 @@ function speakText(text) {
 
 function updateVoiceButton() {
     voiceButton.textContent = voiceMode
-        ? "🔴 Voice Assistant बंद करें"
-        : "🎙️ Voice Assistant चालू करें";
+        ? "🔴 Voice OFF करें"
+        : "🎙️ Voice ON करें";
 
+    voiceButton.setAttribute("aria-pressed", String(voiceMode));
     voiceButton.classList.toggle("active", voiceMode);
 }
 
