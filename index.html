@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Sunday AI - Voice Assistant</title>
+<title>JARVIS AI - Voice Assistant</title>
 
 <style>
 * {
@@ -215,7 +215,7 @@ button:disabled {
 </head>
 <body>
 
-<header>Sunday AI 🤖</header>
+<header>JARVIS AI 🤖</header>
 
 <div id="voiceStatus">Voice Assistant बंद है</div>
 
@@ -224,7 +224,7 @@ button:disabled {
 </button>
 
 <div class="section">
-    <h2>💬 Sunday AI Chat & Search</h2>
+    <h2>💬 JARVIS AI Chat & Search</h2>
 
     <div id="chatBox">
         <div class="message bot">
@@ -232,7 +232,7 @@ button:disabled {
     
         </div>
 
-        <div id="loading">Sunday AI जवाब तैयार कर रहा है...</div>
+        <div id="loading">JARVIS AI जवाब तैयार कर रहा है...</div>
     </div>
 </div>
 
@@ -240,7 +240,7 @@ button:disabled {
 <div id="featurePanel">
 
     <div class="section">
-        <h2>📊 Sunday AI Trading CSC</h2>
+        <h2>📊 JARVIS AI Trading CSC</h2>
 
         <div class="trading-input">
             <input id="stockSymbol"
@@ -459,48 +459,18 @@ function toggleVoiceMode() {
 }
 
 function detectFeature(text) {
-    const command = text.toLowerCase();
+    const command = String(text || "").toLowerCase().trim();
 
-    const tradingWords = [
-        "trading", "stock", "share", "nifty",
-        "banknifty", "rsi", "support", "resistance",
-        "chart", "market", "analyse", "analysis"
-    ];
+    // सामान्य market/trading सवाल JARVIS chat में जाएँगे।
+    // Panel केवल तब खुलेगा जब user साफ तौर पर chart/panel खोलने को कहे।
+    const explicitPanelRequest =
+        /(open|show|kholo|dikhao|खोलो|दिखाओ).*(trading|chart|panel|ट्रेडिंग|चार्ट)/i.test(command) ||
+        /(trading|chart|panel|ट्रेडिंग|चार्ट).*(open|show|kholo|dikhao|खोलो|दिखाओ)/i.test(command);
 
-    const otherFeatures = [
-        {
-            words: ["weather", "mausam", "मौसम"],
-            name: "Weather"
-        },
-        {
-            words: ["news", "खबर"],
-            name: "News"
-        },
-        {
-            words: ["time", "samay", "समय"],
-            name: "Time"
-        },
-        {
-            words: ["calculator", "गणना"],
-            name: "Calculator"
-        }
-    ];
-
-    if (tradingWords.some(word => command.includes(word))) {
+    if (explicitPanelRequest) {
         const panel = document.getElementById("featurePanel");
-
-        panel.style.display = "block";
-
-        return "Trading CSC विकल्प खोल दिया है। Stock Symbol डालकर Chart या Analyse Market इस्तेमाल करें।";
-    }
-
-    const found = otherFeatures.find(feature =>
-        feature.words.some(word => command.includes(word))
-    );
-
-    if (found) {
-        return found.name +
-            " फीचर की पहचान हो गई है। अभी इसके लिए API/फंक्शन जोड़ना बाकी है।";
+        if (panel) panel.style.display = "block";
+        return "Trading chart panel खोल दिया है, Boss. सामान्य market सवाल आप chat में पूछ सकते हैं।";
     }
 
     return null;
@@ -525,7 +495,7 @@ async function sendMessageToAI(fromVoice = false) {
     if (featureResponse) {
         displayMessage(featureResponse, "bot");
 
-        if (fromVoice && voiceMode) {
+        if (voiceMode) {
             speakText(featureResponse);
         }
 
@@ -600,7 +570,7 @@ async function sendMessageToAI(fromVoice = false) {
             chatHistory = chatHistory.slice(-20);
         }
 
-        if (fromVoice && voiceMode) {
+        if (voiceMode) {
             speakText(answer);
         }
 
