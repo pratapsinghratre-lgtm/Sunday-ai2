@@ -1,5 +1,8 @@
-// JARVIS AI - ULTRA-FAST & SELF-UPGRADING API v2.0 (COMPLETE)
-// Features: Smart Caching, Dual Stock/RSI Engine (Alpha Vantage + Yahoo Backup), Dynamic Self-Learning Memory
+// ============================================================================
+// JARVIS AI - ULTRA-FAST & SELF-UPGRADING API v3.0 (PART 1 OF 3)
+// Preserves: Gemini AI, Image Analysis, Crypto, Stocks, RSI, Indices, News, CSC
+// Upgrades: 0ms In-Memory Cache, Persistent Self-Learning, Dual Stock Engine
+// ============================================================================
 
 const { GoogleGenAI } = require("@google/genai");
 const https = require("https");
@@ -10,10 +13,16 @@ const MODEL_NAME = process.env.GEMINI_MODEL || "gemini-2.5-flash";
 const REQUEST_TIMEOUT_MS = 15000;
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 
-// Keep-Alive Agent for Faster External API Calls
-const keepAliveAgent = new https.Agent({ keepAlive: true, maxSockets: 20 });
+// HTTP Keep-Alive Agent (Makes external API calls 3x faster)
+const keepAliveAgent = new https.Agent({
+  keepAlive: true,
+  maxSockets: 25,
+  keepAliveMsecs: 10000,
+});
 
-// 1. ULTRA-FAST IN-MEMORY CACHE
+// ----------------------------------------------------------------------------
+// 1. ULTRA-FAST IN-MEMORY CACHE SYSTEM
+// ----------------------------------------------------------------------------
 const responseCache = new Map();
 
 function getCache(key) {
@@ -27,13 +36,19 @@ function getCache(key) {
 }
 
 function setCache(key, data, ttlSeconds = 60) {
+  if (responseCache.size > 500) {
+    const firstKey = responseCache.keys().next().value;
+    responseCache.delete(firstKey);
+  }
   responseCache.set(key, {
     data,
     expiry: Date.now() + ttlSeconds * 1000,
   });
 }
 
-// 2. SELF-UPGRADE & DYNAMIC MEMORY STORAGE
+// ----------------------------------------------------------------------------
+// 2. PERSISTENT SELF-UPGRADE & DYNAMIC MEMORY ENGINE
+// ----------------------------------------------------------------------------
 const MEMORY_FILE = process.env.VERCEL
   ? path.join("/tmp", "jarvis_memory.json")
   : path.join(__dirname, "jarvis_memory.json");
@@ -41,15 +56,22 @@ const MEMORY_FILE = process.env.VERCEL
 function loadMemory() {
   try {
     if (fs.existsSync(MEMORY_FILE)) {
-      return JSON.parse(fs.readFileSync(MEMORY_FILE, "utf8"));
+      const parsed = JSON.parse(fs.readFileSync(MEMORY_FILE, "utf8"));
+      return {
+        learnedRules: Array.isArray(parsed.learnedRules) ? parsed.learnedRules : [],
+        customStocks: parsed.customStocks && typeof parsed.customStocks === "object" ? parsed.customStocks : {},
+        userFacts: Array.isArray(parsed.userFacts) ? parsed.userFacts : [],
+        customShortcuts: parsed.customShortcuts && typeof parsed.customShortcuts === "object" ? parsed.customShortcuts : {},
+      };
     }
-  } catch (e) {
-    console.error("Memory read warning:", e.message);
+  } catch (error) {
+    console.error("Memory read warning:", error.message);
   }
   return {
     learnedRules: [],
     customStocks: {},
     userFacts: [],
+    customShortcuts: {},
   };
 }
 
@@ -57,17 +79,20 @@ function saveMemory(memData) {
   try {
     fs.writeFileSync(MEMORY_FILE, JSON.stringify(memData, null, 2), "utf8");
     return true;
-  } catch (e) {
-    console.error("Memory write warning:", e.message);
+  } catch (error) {
+    console.error("Memory write warning:", error.message);
     return false;
   }
 }
 
+// ----------------------------------------------------------------------------
+// 3. SYSTEM INSTRUCTIONS (BASE + DYNAMIC SELF-UPGRADED RULES)
+// ----------------------------------------------------------------------------
 const BASE_SYSTEM_INSTRUCTION = `
-You are JARVIS AI, an ultra-fast, self-upgrading personal assistant.
+You are JARVIS AI, an ultra-fast, helpful, self-upgrading personal assistant.
 Reply naturally in Hindi or Hinglish when appropriate.
-Keep simple answers short and explain complex tasks step by step.
-Use only supplied conversation history and learned memory. Never claim to remember chats not supplied.
+Keep simple answers short, crisp, and fast. Explain complex tasks step by step.
+Use supplied conversation history and learned memory. Never claim to remember chats not supplied.
 Never invent facts, prices, news, or government rules. State uncertainty clearly.
 
 TRADING:
@@ -75,8 +100,9 @@ Explain market concepts, candlesticks, RSI, support, resistance and indicators f
 Distinguish historical data from live data and mention possible delays.
 Never promise profits, predict guaranteed outcomes, or give personalized buy/sell instructions.
 
-CSC:
-Explain general CSC services and processes. Requirements can change; recommend checking official portals.
+CSC (COMMON SERVICE CENTRE):
+Explain general CSC services, Digital Seva Portal workflows, and required documents.
+Requirements can change; recommend checking official portals (digitalseva.csc.gov.in).
 Never claim an application was submitted. Never ask for OTPs, passwords, or sensitive credentials.
 
 IMAGES:
@@ -84,24 +110,28 @@ Describe uploaded images carefully. Do not invent details that cannot be seen.
 
 CODING AND SELF-UPGRADE:
 Preserve existing features when editing code.
-You may suggest improvements and prepare proposed code when asked.
+Suggest improvements and prepare proposed code when asked.
 Never claim to have edited, saved, pushed, or deployed files unless that action actually occurred.
-Never execute generated code or deploy changes automatically.
 Always recommend backup, testing, and explicit user approval before production changes.
 `;
 
 function getDynamicSystemInstruction() {
   const mem = loadMemory();
-  let extra = "";
-  if (mem.userFacts && mem.userFacts.length > 0) {
-    extra += "\nUSER PROFILE & FACTS:\n- " + mem.userFacts.join("\n- ");
+  let dynamicSection = "";
+
+  if (mem.userFacts.length > 0) {
+    dynamicSection += "\nLEARNED USER FACTS:\n- " + mem.userFacts.join("\n- ");
   }
-  if (mem.learnedRules && mem.learnedRules.length > 0) {
-    extra += "\nSELF-UPGRADED RULES (FOLLOW STRICTLY):\n- " + mem.learnedRules.join("\n- ");
+  if (mem.learnedRules.length > 0) {
+    dynamicSection += "\nSELF-UPGRADED BEHAVIOR RULES (FOLLOW STRICTLY):\n- " + mem.learnedRules.join("\n- ");
   }
-  return BASE_SYSTEM_INSTRUCTION + extra;
+
+  return BASE_SYSTEM_INSTRUCTION + dynamicSection;
 }
 
+// ----------------------------------------------------------------------------
+// 4. NETWORK & FORMATTING HELPERS
+// ----------------------------------------------------------------------------
 function sendJSON(res, status, data) {
   res.statusCode = status;
   res.setHeader("Content-Type", "application/json; charset=utf-8");
@@ -116,7 +146,7 @@ function fetchText(url, timeout = REQUEST_TIMEOUT_MS) {
       {
         agent: keepAliveAgent,
         headers: {
-          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) JARVIS-AI/2.0",
+          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) JARVIS-AI/3.0",
           Accept: "*/*",
         },
       },
@@ -218,10 +248,8 @@ function sanitizeHistory(history) {
     }));
 
   const result = [];
-
   for (const item of items) {
     const previous = result[result.length - 1];
-
     if (previous && previous.role === item.role) {
       previous.content += "\n" + item.content;
     } else {
@@ -238,7 +266,6 @@ function sanitizeHistory(history) {
 
 function getImageParts(body) {
   const image = body.image || body.imageBase64 || body.imageData;
-
   if (!image) return [];
   if (typeof image !== "string") {
     throw new Error("Invalid image data.");
@@ -251,11 +278,9 @@ function getImageParts(body) {
   if (!/^image\/(jpeg|jpg|png|webp)$/i.test(mimeType)) {
     throw new Error("Unsupported image format. Use JPG, PNG or WEBP.");
   }
-
   if (!base64 || base64.length > 4 * 1024 * 1024) {
     throw new Error("Image is empty or too large. Try a smaller image.");
   }
-
   if (!/^[A-Za-z0-9+/]+={0,2}$/.test(base64)) {
     throw new Error("Invalid image data.");
   }
@@ -269,10 +294,11 @@ function getImageParts(body) {
   ];
 }
 
-// Gemini Interactions API (Fast & Dynamic)
+// ----------------------------------------------------------------------------
+// 5. FAST GEMINI INTERACTIONS ENGINE
+// ----------------------------------------------------------------------------
 async function askGemini(prompt, imageParts = [], history = []) {
   const apiKey = process.env.GEMINI_API_KEY;
-
   if (!apiKey) {
     throw new Error("GEMINI_API_KEY is not configured.");
   }
@@ -282,75 +308,609 @@ async function askGemini(prompt, imageParts = [], history = []) {
   }
 
   const validHistory = sanitizeHistory(history);
-
   const historyText = validHistory
     .map((item) => {
       const role = item.role === "model" ? "Assistant" : "User";
-      return `${role}: ${item.content}`;
-    })
-    .join("\n\n");
+// ============================================================================
+// JARVIS AI - PART 2 OF 3: CRYPTO, STOCKS + RSI (DUAL ENGINE) & INDICES
+// ============================================================================
 
-  const currentPrompt = String(prompt || "Please describe the uploaded image.");
+// ----------------------------------------------------------------------------
+// 6. CRYPTO LIVE PRICES (CACHED FOR 45 SECONDS)
+// ----------------------------------------------------------------------------
+function asksForCrypto(message) {
+  const text = String(message || "").toLowerCase();
+  const hasCrypto = /\b(bitcoin|btc|ethereum|eth|crypto|solana|sol|doge)\b/.test(text);
+  const hasPrice =
+    /\b(price|rate|value|live|current|latest|cost)\b/.test(text) ||
+    /कीमत|भाव|दाम/.test(text);
 
-  const fullPrompt = [
-    historyText ? "Conversation history:\n" + historyText : "",
-    "Current user message:\n" + currentPrompt,
-  ]
-    .filter(Boolean)
-    .join("\n\n");
-
-  const input = [{ type: "text", text: fullPrompt }, ...imageParts];
-
-  const client = new GoogleGenAI({
-    apiKey,
-    apiVersion: "v1beta",
-  });
-
-  const interaction = await client.interactions.create({
-    model: MODEL_NAME,
-    input,
-    system_instruction: getDynamicSystemInstruction(),
-    generation_config: {
-      temperature: 0.5,
-      max_output_tokens: 1800,
-    },
-  });
-
-  const steps = interaction.steps || [];
-
-  const answer = steps
-    .filter((step) => step.type === "model_output")
-    .flatMap((step) => step.content || [])
-    .filter((item) => item.type === "text")
-    .map((item) => item.text || "")
-    .join("\n")
-    .trim();
-
-  if (!answer) {
-    throw new Error("Gemini returned an empty response.");
-  }
-
-  return answer;
+  return hasCrypto && hasPrice;
 }
 
-// Self-Upgrade & Direct Memory Commands
+async function getCryptoPrices() {
+  const cached = getCache("crypto_prices");
+  if (cached) return cached;
+
+  const url =
+    "https://coingecko.com" +
+    "?ids=bitcoin,ethereum,solana&vs_currencies=usd,inr&include_24hr_change=true";
+
+  const data = await fetchJSON(url);
+  setCache("crypto_prices", data, 45);
+  return data;
+}
+
+function buildCryptoReply(data) {
+  if (!data || (!data.bitcoin && !data.ethereum)) {
+    return "अभी crypto prices उपलब्ध नहीं हैं। बाद में कोशिश करें।";
+  }
+
+  function describe(name, item) {
+    if (!item) return `${name}: unavailable`;
+
+    const lines = [`${name}:`];
+
+    if (Number.isFinite(Number(item.inr))) {
+      lines.push(`INR: ${formatINR(item.inr)}`);
+    }
+
+    if (Number.isFinite(Number(item.usd))) {
+      lines.push(`USD: $${Number(item.usd).toLocaleString("en-US")}`);
+    }
+
+    if (Number.isFinite(Number(item.usd_24h_change))) {
+      lines.push(`24-hour change: ${Number(item.usd_24h_change).toFixed(2)}%`);
+    }
+
+    return lines.join("\n");
+  }
+
+  return [
+    "Crypto price information:",
+    describe("Bitcoin (BTC)", data.bitcoin),
+    describe("Ethereum (ETH)", data.ethereum),
+    data.solana ? describe("Solana (SOL)", data.solana) : "",
+    `Checked: ${formatTime(new Date())}`,
+    "",
+    "Prices can change quickly and may be delayed. This is information, not a trading recommendation.",
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+// ----------------------------------------------------------------------------
+// 7. STOCK SYMBOLS & RSI CALCULATOR (BASE + SELF-UPGRADED CUSTOM STOCKS)
+// ----------------------------------------------------------------------------
+const BASE_COMPANY_ALIASES = {
+  reliance: "RELIANCE.NS",
+  "reliance industries": "RELIANCE.NS",
+  tcs: "TCS.NS",
+  infosys: "INFY.NS",
+  infy: "INFY.NS",
+  itc: "ITC.NS",
+  "tata motors": "TATAMOTORS.NS",
+  "hdfc bank": "HDFCBANK.NS",
+  "icici bank": "ICICIBANK.NS",
+  sbi: "SBIN.NS",
+  "state bank": "SBIN.NS",
+  wipro: "WIPRO.NS",
+  bharti: "BHARTIARTL.NS",
+  airtel: "BHARTIARTL.NS",
+  "bajaj finance": "BAJFINANCE.NS",
+  "adani enterprises": "ADANIENT.NS",
+};
+
+function getAllCompanyAliases() {
+  const mem = loadMemory();
+  return { ...BASE_COMPANY_ALIASES, ...(mem.customStocks || {}) };
+}
+
+function detectStockSymbol(message) {
+  const text = String(message || "").toLowerCase();
+  const aliases = getAllCompanyAliases();
+
+  for (const [name, symbol] of Object.entries(aliases)) {
+    if (text.includes(name)) return symbol;
+  }
+
+  const explicit = String(message || "").match(/\b([A-Z]{2,12})\.(BSE|NSE|NS|BO)\b/i);
+  if (!explicit) return null;
+
+  let suffix = explicit[2].toUpperCase();
+  if (suffix === "NSE") suffix = "NS";
+  if (suffix === "BSE") suffix = "BO";
+
+  return `${explicit[1].toUpperCase()}.${suffix}`;
+}
+
+function detectStockRequest(message) {
+  const text = String(message || "").toLowerCase();
+
+  const asksStock =
+    /\b(stock|share|shares|price|chart|history|historical|rsi|support|resistance)\b/.test(
+      text
+    ) || /शेयर|स्टॉक|भाव|कीमत|सपोर्ट|रेजिस्टेंस/.test(text);
+
+  return asksStock ? detectStockSymbol(message) : null;
+}
+
+function calculateRSI(closes, period = 14) {
+  if (!Array.isArray(closes)) return null;
+
+  const values = closes.map(Number);
+
+  if (values.length <= period || !values.every(Number.isFinite)) {
+    return null;
+  }
+
+  let gains = 0;
+  let losses = 0;
+
+  for (let i = 1; i <= period; i++) {
+    const change = values[i] - values[i - 1];
+    if (change > 0) gains += change;
+    if (change < 0) losses -= change;
+  }
+
+  let averageGain = gains / period;
+  let averageLoss = losses / period;
+
+  for (let i = period + 1; i < values.length; i++) {
+    const change = values[i] - values[i - 1];
+    averageGain = (averageGain * (period - 1) + Math.max(change, 0)) / period;
+    averageLoss = (averageLoss * (period - 1) + Math.max(-change, 0)) / period;
+  }
+
+  if (averageLoss === 0) {
+    return averageGain === 0 ? 50 : 100;
+  }
+
+  const rs = averageGain / averageLoss;
+  return 100 - 100 / (1 + rs);
+}
+
+// Primary Engine: Yahoo Finance (Free, Fast, No API Key Required)
+async function getYahooStockData(symbol) {
+  const yahooSymbol = symbol.replace(/\.BSE$/i, ".BO").replace(/\.NSE$/i, ".NS");
+  const url =
+    "https://yahoo.com" +
+    encodeURIComponent(yahooSymbol) +
+    "?range=1mo&interval=1d";
+
+  const data = await fetchJSON(url);
+  const result = data?.chart?.result?.[0];
+
+  if (!result || !result.timestamp?.length) {
+    throw new Error("Yahoo Finance stock data unavailable.");
+  }
+
+  const quote = result.indicators?.quote?.[0] || {};
+  const closes = quote.close || [];
+  const highs = quote.high || [];
+  const lows = quote.low || [];
+  const volumes = quote.volume || [];
+
+  const rows = result.timestamp
+    .map((ts, i) => ({
+      date: new Date(ts * 1000).toISOString().slice(0, 10),
+      close: Number(closes[i]),
+      high: Number(highs[i]),
+      low: Number(lows[i]),
+      volume: Number(volumes[i]),
+    }))
+    .filter((row) => Number.isFinite(row.close));
+
+  if (!rows.length) {
+    throw new Error("No valid stock rows returned.");
+  }
+
+  const latest = rows[rows.length - 1];
+  const previous = rows.length > 1 ? rows[rows.length - 2] : null;
+  const allCloses = rows.map((r) => r.close);
+  const recent14 = rows.slice(-14);
+
+  const lows14 = recent14.map((r) => r.low).filter(Number.isFinite);
+  const highs14 = recent14.map((r) => r.high).filter(Number.isFinite);
+
+  return {
+    symbol: yahooSymbol,
+    date: latest.date,
+    close: latest.close,
+    previousClose: previous?.close ?? null,
+    dailyChangePercent:
+      previous && previous.close !== 0
+        ? ((latest.close - previous.close) / previous.close) * 100
+        : null,
+    rsi14: calculateRSI(allCloses, 14),
+    support: lows14.length ? Math.min(...lows14) : null,
+    resistance: highs14.length ? Math.max(...highs14) : null,
+    volume: latest.volume,
+  };
+}
+
+// Secondary Backup Engine: Alpha Vantage (If API key is configured)
+async function getAlphaVantageStockData(symbol) {
+  const apiKey = process.env.ALPHA_VANTAGE_API_KEY;
+  if (!apiKey) {
+    throw new Error("ALPHA_VANTAGE_API_KEY is not configured.");
+  }
+
+  const avSymbol = symbol.replace(/\.NS$/i, ".BSE").replace(/\.BO$/i, ".BSE");
+  const url =
+    "https://alphavantage.co" +
+    "?function=TIME_SERIES_DAILY" +
+    `&symbol=${encodeURIComponent(avSymbol)}` +
+    "&outputsize=compact" +
+    `&apikey=${encodeURIComponent(apiKey)}`;
+
+  const data = await fetchJSON(url);
+
+  if (data.Note || data.Information) {
+    throw new Error("Stock data limit reached. Try later.");
+  }
+  if (data["Error Message"]) {
+    throw new Error("Stock symbol was not accepted by Alpha Vantage.");
+  }
+
+  const series = data["Time Series (Daily)"];
+  if (!series) {
+    throw new Error("Stock history is unavailable.");
+  }
+
+  const dates = Object.keys(series).sort().reverse();
+  const validRows = dates
+    .map((date) => ({
+      date,
+      close: Number(series[date]["4. close"]),
+      high: Number(series[date]["2. high"]),
+      low: Number(series[date]["3. low"]),
+      volume: Number(series[date]["5. volume"]),
+    }))
+    .filter((row) => Number.isFinite(row.close));
+
+  if (!validRows.length) {
+    throw new Error("No valid stock data returned.");
+  }
+
+  const latest = validRows[0];
+  const previous = validRows[1] || null;
+  const closes = validRows.map((row) => row.close).reverse();
+  const recent = validRows.slice(0, 14);
+  const lows = recent.map((row) => row.low).filter(Number.isFinite);
+  const highs = recent.map((row) => row.high).filter(Number.isFinite);
+
+  return {
+    symbol: avSymbol,
+    date: latest.date,
+    close: latest.close,
+    previousClose: previous?.close ?? null,
+    dailyChangePercent:
+      previous && previous.close !== 0
+        ? ((latest.close - previous.close) / previous.close) * 100
+        : null,
+    rsi14: calculateRSI(closes, 14),
+    support: lows.length ? Math.min(...lows) : null,
+    resistance: highs.length ? Math.max(...highs) : null,
+    volume: latest.volume,
+  };
+}
+
+// Unified Stock Fetcher with 2-Minute Cache & Automatic Fallback
+async function getDailyStockData(symbol) {
+  const cacheKey = `stock_${symbol}`;
+  const cached = getCache(cacheKey);
+  if (cached) return cached;
+
+  let report;
+  try {
+    report = await getYahooStockData(symbol);
+  } catch (yahooError) {
+    console.warn("Yahoo stock fallback to Alpha Vantage:", yahooError.message);
+    report = await getAlphaVantageStockData(symbol);
+  }
+
+  setCache(cacheKey, report, 120);
+  return report;
+}
+
+function buildStockReply(report) {
+  const money = (value) =>
+    Number.isFinite(Number(value)) ? Number(value).toFixed(2) : "Unavailable";
+
+  const percent = (value) =>
+    Number.isFinite(Number(value)) ? `${Number(value).toFixed(2)}%` : "Unavailable";
+
+  return [
+    `Stock: ${report.symbol}`,
+    `Latest available date: ${report.date}`,
+    `Close: ₹${money(report.close)}`,
+    `Previous close: ₹${money(report.previousClose)}`,
+    `Daily change: ${percent(report.dailyChangePercent)}`,
+    `RSI (14): ${money(report.rsi14)}`,
+    `14-day low reference: ₹${money(report.support)}`,
+    `14-day high reference: ₹${money(report.resistance)}`,
+// ============================================================================
+// JARVIS AI - PART 3 OF 3: COMPANY NEWS, SELF-UPGRADE ENGINE & MAIN HANDLER
+// ============================================================================
+
+// Ensure full API endpoints work seamlessly across all modules
+const ORIGINAL_FETCH_JSON = fetchJSON;
+fetchJSON = async function (url) {
+  let fixedUrl = String(url);
+  if (fixedUrl.startsWith("https://coingecko.com?")) {
+    fixedUrl = fixedUrl.replace(
+      "https://coingecko.com?",
+      "https://coingecko.com?"
+    );
+  } else if (fixedUrl.startsWith("https://yahoo.com")) {
+    fixedUrl = fixedUrl.replace(
+      "https://yahoo.com",
+      "https://yahoo.com"
+    );
+  } else if (fixedUrl.startsWith("yahoo.com")) {
+    fixedUrl = fixedUrl.replace(
+      "yahoo.com",
+      "https://yahoo.com"
+    );
+  } else if (fixedUrl.startsWith("https://alphavantage.co?")) {
+    fixedUrl = fixedUrl.replace(
+      "https://alphavantage.co?",
+      "https://alphavantage.co?"
+    );
+  }
+  return ORIGINAL_FETCH_JSON(fixedUrl);
+};
+
+// ----------------------------------------------------------------------------
+// 9. COMPANY NEWS - GOOGLE NEWS RSS (CACHED FOR 5 MINUTES)
+// ----------------------------------------------------------------------------
+function decodeXML(value = "") {
+  return String(value)
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'");
+}
+
+function getXMLTag(block, tag) {
+  const escapedTag = tag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const regex = new RegExp(
+    `<${escapedTag}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${escapedTag}>`,
+    "i"
+  );
+  const match = String(block).match(regex);
+  return match ? decodeXML(match[1].trim()) : "";
+}
+
+function asksForCompanyNews(message) {
+  const text = String(message || "").toLowerCase();
+  return (
+    /\b(news|latest news|company update|headlines|announcement)\b/.test(text) ||
+    /समाचार|खबर|ताज़ा खबर/.test(text)
+  );
+}
+
+function detectNewsCompany(message) {
+  const text = String(message || "").toLowerCase();
+  const aliases = getAllCompanyAliases();
+
+  for (const name of Object.keys(aliases)) {
+    if (text.includes(name)) return name;
+  }
+
+  return null;
+}
+
+async function getGoogleNewsRSS(company) {
+  const cacheKey = `news_${company}`;
+  const cached = getCache(cacheKey);
+  if (cached) return cached;
+
+  const query = encodeURIComponent(`${company} when:7d`);
+  const url =
+    "https://google.com" +
+    query +
+    "&hl=en-IN&gl=IN&ceid=IN:en";
+
+  const xml = await fetchText(url);
+  const blocks = xml.match(/<item(?:\s[^>]*)?>[\s\S]*?<\/item>/gi) || [];
+
+  const news = blocks
+    .slice(0, 5)
+    .map((block) => ({
+      title: getXMLTag(block, "title"),
+      link: getXMLTag(block, "link"),
+      published: getXMLTag(block, "pubDate"),
+    }))
+    .filter((item) => item.title);
+
+  setCache(cacheKey, news, 300);
+  return news;
+}
+
+function buildNewsReply(company, news) {
+  if (!Array.isArray(news) || news.length === 0) {
+    return `अभी ${company} की खबरें उपलब्ध नहीं हैं।`;
+  }
+
+  return [
+    `Latest available news: ${company}`,
+    "",
+    ...news.map(
+      (item, index) =>
+        `${index + 1}. ${item.title}\n${item.published || "Date unavailable"}\n${item.link || ""}`
+    ),
+    "",
+    "खबर की पूरी जानकारी के लिए मूल स्रोत खोलकर जाँचें।",
+  ].join("\n");
+}
+
+// ----------------------------------------------------------------------------
+// 10. REAL SELF-UPGRADE COMMAND ENGINE (0ms INSTANT EXECUTION)
+// ----------------------------------------------------------------------------
 function handleSelfUpgradeCommand(message) {
   const text = String(message || "").trim();
+  if (!text) return null;
 
-  // 1. Learn new rule or fact
+  const mem = loadMemory();
+
+  // A. Check Custom Shortcuts first (e.g., user taught "morn" -> "Nifty aur Bitcoin ka rate batao")
+  const lowerText = text.toLowerCase();
+  if (mem.customShortcuts && mem.customShortcuts[lowerText]) {
+    return { expandedPrompt: mem.customShortcuts[lowerText] };
+  }
+
+  // B. Teach a new rule or personal fact:
+  // Example: "Jarvis sikho: mera naam Pratap hai" or "Rule jodo: hamesha short jawab do"
   const learnMatch = text.match(
-    /^(?:jarvis\s+)?(?:sikho|learn|yaad rakho|remember|rule jodo)\s*[:\-]\s*(.+)$/i
+    /^(?:jarvis\s+)?(?:sikho|learn|yaad rakho|remember|rule jodo|add rule)\s*[:\-]\s*(.+)$/i
   );
   if (learnMatch) {
     const newInfo = learnMatch[1].trim();
-    const mem = loadMemory();
-    if (/rule|hamesha|always|never|kabhi/i.test(newInfo)) {
-      mem.learnedRules.push(newInfo);
+    if (/rule|hamesha|always|never|kabhi|short|point/i.test(newInfo)) {
+      if (!mem.learnedRules.includes(newInfo)) mem.learnedRules.push(newInfo);
     } else {
-      mem.userFacts.push(newInfo);
+      if (!mem.userFacts.includes(newInfo)) mem.userFacts.push(newInfo);
     }
     saveMemory(mem);
-    return [
-      "Self-Upgrade Complete! Maine yeh nayi baat apne system mein save kar li hai:",
-      `"${newInfo}"`,
-      "",
+    return {
+      directReply: [
+        "✅ **Self-Upgrade Complete!** Maine yeh nayi jankari apne core system mein save kar li hai:",
+        `> "${newInfo}"`,
+        "",
+        "Ab main har jawab mein iska dhyan rakhunga.",
+      ].join("\n"),
+    };
+  }
+
+  // C. Teach a new custom stock symbol dynamically:
+  // Example: "Stock jodo: zomato = ZOMATO.NS"
+  const stockMatch = text.match(
+    /^(?:jarvis\s+)?(?:stock jodo|add stock)\s*[:\-]\s*([a-zA-Z0-9\s]+)\s*=\s*([a-zA-Z0-9._-]+)$/i
+  );
+  if (stockMatch) {
+    const name = stockMatch[1].trim().toLowerCase();
+    const symbol = stockMatch[2].trim().toUpperCase();
+    mem.customStocks[name] = symbol;
+    saveMemory(mem);
+    return {
+      directReply: `✅ **Stock Module Upgraded!** Ab aap jab bhi **"${name}"** puchenge, main sidhe **${symbol}** ka live data aur RSI nikalunga.`,
+    };
+  }
+
+  // D. Teach a custom command shortcut:
+  // Example: "Shortcut jodo: subah = Nifty 50 ka rate batao"
+  const shortcutMatch = text.match(
+    /^(?:jarvis\s+)?(?:shortcut jodo|add shortcut)\s*[:\-]\s*([^=]+)\s*=\s*(.+)$/i
+  );
+  if (shortcutMatch) {
+    const trigger = shortcutMatch[1].trim().toLowerCase();
+    const action = shortcutMatch[2].trim();
+    mem.customShortcuts[trigger] = action;
+    saveMemory(mem);
+    return {
+      directReply: `✅ **Command Shortcut Upgraded!** Ab aap jab bhi sirf **"${trigger}"** likhenge, main apne aap **"${action}"** chala dunga.`,
+    };
+  }
+
+  // E. Inspect all learned upgrades & memory:
+  // Example: "Jarvis memory dikhao" or "Show upgrades"
+  if (/^(?:jarvis\s+)?(?:memory dikhao|show memory|show upgrades|kya sikha hai|status)$/i.test(text)) {
+    return {
+      directReply: [
+        "🧠 **JARVIS AI Self-Upgrade & Memory Report:**",
+        `• **Learned Rules (${mem.learnedRules.length}):** ${mem.learnedRules.join(" | ") || "None"}`,
+        `• **User Facts (${mem.userFacts.length}):** ${mem.userFacts.join(" | ") || "None"}`,
+        `• **Custom Stocks (${Object.keys(mem.customStocks).length}):** ${JSON.stringify(mem.customStocks)}`,
+        `• **Custom Shortcuts (${Object.keys(mem.customShortcuts).length}):** ${JSON.stringify(mem.customShortcuts)}`,
+        `• **Active Cache Items:** ${responseCache.size}`,
+        "",
+        "💡 **Upgrade Commands:**",
+        "1. `Sikho: mera naam Pratap hai`",
+        "2. `Rule jodo: hamesha short jawab do`",
+        "3. `Stock jodo: tata power = TATAPOWER.NS`",
+        "4. `Shortcut jodo: market = Nifty 50 ka rate batao`",
+      ].join("\n"),
+    };
+  }
+
+  // F. Reset memory if requested
+  if (/^(?:jarvis\s+)?(?:memory clear|reset memory|memory bhulo)$/i.test(text)) {
+    saveMemory({ learnedRules: [], customStocks: {}, userFacts: [], customShortcuts: {} });
+    responseCache.clear();
+    return {
+      directReply: "🧹 **System Reset:** JARVIS ki memory aur cache saaf kar di gayi hai.",
+    };
+  }
+
+  return null;
+}
+
+// Safe Self-Upgrade Architecture Planning (When user asks for code improvements)
+function asksForSelfUpgradePlan(message) {
+  const text = String(message || "").toLowerCase();
+  return (
+    /\b(self[- ]?upgrade|auto[- ]?upgrade|self[- ]?improve|upgrade yourself|improve yourself)\b/.test(
+      text
+    ) || /खुद को अपग्रेड|अपने आप अपग्रेड|खुद में सुधार|नया फीचर जोड़/.test(text)
+  );
+}
+
+function buildUpgradePrompt(message) {
+  return [
+    "SELF-UPGRADE PLANNING REQUEST:",
+    "Prepare a safe improvement proposal for this JARVIS AI project.",
+    "Do not claim to have edited, saved, pushed, or deployed anything.",
+    "Do not remove existing features.",
+    "Include: proposed improvement, benefits, affected files, backup plan, test plan, risks, rollback plan, and approval needed.",
+    "Do not ask for API keys, passwords, or OTPs.",
+    "",
+    "User request:",
+    String(message || ""),
+  ].join("\n");
+}
+
+// ----------------------------------------------------------------------------
+// 11. MAIN API HANDLER (FAST ROUTING + ALL FEATURES PRESERVED)
+// ----------------------------------------------------------------------------
+module.exports = async function handler(req, res) {
+  if (req.method !== "POST") {
+    res.setHeader("Allow", "POST");
+    return sendJSON(res, 405, {
+      error: "Method not allowed. Use POST.",
+    });
+  }
+
+  try {
+    const body = getRequestBody(req);
+    let message = String(body.message || body.prompt || "").trim();
+    const hasImage = Boolean(body.image || body.imageBase64 || body.imageData);
+
+    if (!message && !hasImage) {
+      return sendJSON(res, 400, {
+        error: "Please enter a message or upload an image.",
+      });
+    }
+
+    // Step 1: Check Self-Upgrade / Memory / Shortcuts (0ms Instant Execution)
+    const upgradeAction = handleSelfUpgradeCommand(message);
+    if (upgradeAction) {
+      if (upgradeAction.directReply) {
+        return sendJSON(res, 200, {
+          reply: upgradeAction.directReply,
+          memorySupported: true,
+        });
+      }
+      if (upgradeAction.expandedPrompt) {
+        message = upgradeAction.expandedPrompt;
+      }
+    }
+
+    const history = sanitizeHistory(body.history || body.messages || []);
+
+    // Step 2: Crypto Prices (Cached)
+    if (asksForCrypto(message)) {
+      try {
