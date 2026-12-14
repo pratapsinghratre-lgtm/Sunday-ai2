@@ -1,20 +1,21 @@
-// JARVIS AI - ULTRA-FAST & SELF-UPGRADING API v2.0
-// Features: Smart Caching, Dual Stock/RSI Engine (No Key Backup), Dynamic Self-Learning Memory
+// JARVIS AI - ULTRA-FAST & SELF-UPGRADING API v2.0 (COMPLETE)
+// Features: Smart Caching, Dual Stock/RSI Engine (Alpha Vantage + Yahoo Backup), Dynamic Self-Learning Memory
 
 const { GoogleGenAI } = require("@google/genai");
 const https = require("https");
 const fs = require("fs");
 const path = require("path");
 
-const MODEL_NAME = process.env.GEMINI_MODEL || "gemini-2.5-flash"; // Fast & Reliable default
+const MODEL_NAME = process.env.GEMINI_MODEL || "gemini-2.5-flash";
 const REQUEST_TIMEOUT_MS = 15000;
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 
 // Keep-Alive Agent for Faster External API Calls
 const keepAliveAgent = new https.Agent({ keepAlive: true, maxSockets: 20 });
 
-// ⚡ 1. ULTRA-FAST IN-MEMORY CACHE
+// 1. ULTRA-FAST IN-MEMORY CACHE
 const responseCache = new Map();
+
 function getCache(key) {
   const item = responseCache.get(key);
   if (!item) return null;
@@ -24,12 +25,15 @@ function getCache(key) {
   }
   return item.data;
 }
+
 function setCache(key, data, ttlSeconds = 60) {
-  responseCache.set(key, { data, expiry: Date.now() + ttlSeconds * 1000 });
+  responseCache.set(key, {
+    data,
+    expiry: Date.now() + ttlSeconds * 1000,
+  });
 }
 
-// 🧠 2. SELF-UPGRADE & DYNAMIC MEMORY STORAGE
-// Note: Vercel par '/tmp' writable hota hai, local server par project folder use hoga
+// 2. SELF-UPGRADE & DYNAMIC MEMORY STORAGE
 const MEMORY_FILE = process.env.VERCEL
   ? path.join("/tmp", "jarvis_memory.json")
   : path.join(__dirname, "jarvis_memory.json");
@@ -62,7 +66,8 @@ function saveMemory(memData) {
 const BASE_SYSTEM_INSTRUCTION = `
 You are JARVIS AI, an ultra-fast, self-upgrading personal assistant.
 Reply naturally in Hindi or Hinglish when appropriate.
-Be crisp, direct, and fast. Keep simple answers short and explain complex tasks step by step.
+Keep simple answers short and explain complex tasks step by step.
+Use only supplied conversation history and learned memory. Never claim to remember chats not supplied.
 Never invent facts, prices, news, or government rules. State uncertainty clearly.
 
 TRADING:
@@ -76,15 +81,22 @@ Never claim an application was submitted. Never ask for OTPs, passwords, or sens
 
 IMAGES:
 Describe uploaded images carefully. Do not invent details that cannot be seen.
+
+CODING AND SELF-UPGRADE:
+Preserve existing features when editing code.
+You may suggest improvements and prepare proposed code when asked.
+Never claim to have edited, saved, pushed, or deployed files unless that action actually occurred.
+Never execute generated code or deploy changes automatically.
+Always recommend backup, testing, and explicit user approval before production changes.
 `;
 
 function getDynamicSystemInstruction() {
   const mem = loadMemory();
   let extra = "";
-  if (mem.userFacts.length > 0) {
+  if (mem.userFacts && mem.userFacts.length > 0) {
     extra += "\nUSER PROFILE & FACTS:\n- " + mem.userFacts.join("\n- ");
   }
-  if (mem.learnedRules.length > 0) {
+  if (mem.learnedRules && mem.learnedRules.length > 0) {
     extra += "\nSELF-UPGRADED RULES (FOLLOW STRICTLY):\n- " + mem.learnedRules.join("\n- ");
   }
   return BASE_SYSTEM_INSTRUCTION + extra;
@@ -104,19 +116,21 @@ function fetchText(url, timeout = REQUEST_TIMEOUT_MS) {
       {
         agent: keepAliveAgent,
         headers: {
-          "User-Agent": "Mozilla/5.0 (JARVIS-AI/2.0)",
+          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) JARVIS-AI/2.0",
           Accept: "*/*",
         },
       },
       (response) => {
         let data = "";
         response.setEncoding("utf8");
+
         response.on("data", (chunk) => {
           data += chunk;
           if (Buffer.byteLength(data, "utf8") > MAX_RESPONSE_BYTES) {
             request.destroy(new Error("External response too large."));
           }
         });
+
         response.on("end", () => {
           if (response.statusCode < 200 || response.statusCode >= 300) {
             reject(new Error(`External service error: ${response.statusCode}`));
@@ -126,7 +140,11 @@ function fetchText(url, timeout = REQUEST_TIMEOUT_MS) {
         });
       }
     );
-    request.setTimeout(timeout, () => request.destroy(new Error("External request timed out.")));
+
+    request.setTimeout(timeout, () => {
+      request.destroy(new Error("External request timed out."));
+    });
+
     request.on("error", reject);
   });
 }
@@ -143,6 +161,7 @@ async function fetchJSON(url) {
 function formatINR(value) {
   const number = Number(value);
   if (!Number.isFinite(number)) return "Unavailable";
+
   return new Intl.NumberFormat("en-IN", {
     style: "currency",
     currency: "INR",
@@ -153,6 +172,7 @@ function formatINR(value) {
 function formatTime(value) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "Unavailable";
+
   return date.toLocaleString("en-IN", {
     timeZone: "Asia/Kolkata",
     dateStyle: "medium",
@@ -167,6 +187,7 @@ function safeNumber(value, digits = 2) {
 
 function getRequestBody(req) {
   if (req.body && typeof req.body === "object") return req.body;
+
   if (typeof req.body === "string") {
     try {
       return JSON.parse(req.body);
@@ -174,11 +195,13 @@ function getRequestBody(req) {
       throw new Error("Request body contains invalid JSON.");
     }
   }
+
   return {};
 }
 
 function sanitizeHistory(history) {
   if (!Array.isArray(history)) return [];
+
   const items = history
     .filter(
       (item) =>
@@ -188,31 +211,38 @@ function sanitizeHistory(history) {
         typeof item.content === "string" &&
         item.content.trim()
     )
-    .slice(-12) // Reduced from 20 to 12 for faster processing
+    .slice(-14)
     .map((item) => ({
       role: item.role === "assistant" ? "model" : item.role,
-      content: item.content.trim().slice(0, 4000),
+      content: item.content.trim().slice(0, 4500),
     }));
 
   const result = [];
+
   for (const item of items) {
     const previous = result[result.length - 1];
+
     if (previous && previous.role === item.role) {
       previous.content += "\n" + item.content;
     } else {
       result.push({ ...item });
     }
   }
+
   while (result.length && result[0].role !== "user") {
     result.shift();
   }
+
   return result;
 }
 
 function getImageParts(body) {
   const image = body.image || body.imageBase64 || body.imageData;
+
   if (!image) return [];
-  if (typeof image !== "string") throw new Error("Invalid image data.");
+  if (typeof image !== "string") {
+    throw new Error("Invalid image data.");
+  }
 
   const match = image.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,([\s\S]+)$/);
   const mimeType = match?.[1] || body.mimeType || "image/jpeg";
@@ -221,23 +251,47 @@ function getImageParts(body) {
   if (!/^image\/(jpeg|jpg|png|webp)$/i.test(mimeType)) {
     throw new Error("Unsupported image format. Use JPG, PNG or WEBP.");
   }
+
   if (!base64 || base64.length > 4 * 1024 * 1024) {
     throw new Error("Image is empty or too large. Try a smaller image.");
   }
-  return [{ type: "image", data: base64, mime_type: mimeType }];
+
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(base64)) {
+    throw new Error("Invalid image data.");
+  }
+
+  return [
+    {
+      type: "image",
+      data: base64,
+      mime_type: mimeType,
+    },
+  ];
 }
 
-// ⚡ FAST GEMINI CALL
+// Gemini Interactions API (Fast & Dynamic)
 async function askGemini(prompt, imageParts = [], history = []) {
   const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) throw new Error("GEMINI_API_KEY is not configured.");
+
+  if (!apiKey) {
+    throw new Error("GEMINI_API_KEY is not configured.");
+  }
+
+  if (!/^[a-zA-Z0-9._-]+$/.test(MODEL_NAME)) {
+    throw new Error("GEMINI_MODEL is invalid. Check server environment.");
+  }
 
   const validHistory = sanitizeHistory(history);
+
   const historyText = validHistory
-    .map((item) => `${item.role === "model" ? "Assistant" : "User"}: ${item.content}`)
+    .map((item) => {
+      const role = item.role === "model" ? "Assistant" : "User";
+      return `${role}: ${item.content}`;
+    })
     .join("\n\n");
 
   const currentPrompt = String(prompt || "Please describe the uploaded image.");
+
   const fullPrompt = [
     historyText ? "Conversation history:\n" + historyText : "",
     "Current user message:\n" + currentPrompt,
@@ -246,7 +300,11 @@ async function askGemini(prompt, imageParts = [], history = []) {
     .join("\n\n");
 
   const input = [{ type: "text", text: fullPrompt }, ...imageParts];
-  const client = new GoogleGenAI({ apiKey, apiVersion: "v1beta" });
+
+  const client = new GoogleGenAI({
+    apiKey,
+    apiVersion: "v1beta",
+  });
 
   const interaction = await client.interactions.create({
     model: MODEL_NAME,
@@ -254,11 +312,12 @@ async function askGemini(prompt, imageParts = [], history = []) {
     system_instruction: getDynamicSystemInstruction(),
     generation_config: {
       temperature: 0.5,
-      max_output_tokens: 1500, // Faster generation
+      max_output_tokens: 1800,
     },
   });
 
   const steps = interaction.steps || [];
+
   const answer = steps
     .filter((step) => step.type === "model_output")
     .flatMap((step) => step.content || [])
@@ -267,16 +326,21 @@ async function askGemini(prompt, imageParts = [], history = []) {
     .join("\n")
     .trim();
 
-  if (!answer) throw new Error("Gemini returned an empty response.");
+  if (!answer) {
+    throw new Error("Gemini returned an empty response.");
+  }
+
   return answer;
 }
 
-// 🧠 HANDLE SELF-UPGRADE COMMANDS DIRECTLY
+// Self-Upgrade & Direct Memory Commands
 function handleSelfUpgradeCommand(message) {
   const text = String(message || "").trim();
 
-  // 1. Teach a new rule or fact: "Jarvis sikho: ..." or "Learn: ..." or "Yaad rakho: ..."
-  const learnMatch = text.match(/^(?:jarvis\s+)?(?:sikho|learn|yaad rakho|remember|rule jodo)\s*[:\-]\s*(.+)$/i);
+  // 1. Learn new rule or fact
+  const learnMatch = text.match(
+    /^(?:jarvis\s+)?(?:sikho|learn|yaad rakho|remember|rule jodo)\s*[:\-]\s*(.+)$/i
+  );
   if (learnMatch) {
     const newInfo = learnMatch[1].trim();
     const mem = loadMemory();
@@ -286,20 +350,7 @@ function handleSelfUpgradeCommand(message) {
       mem.userFacts.push(newInfo);
     }
     saveMemory(mem);
-    return `✅ **Self-Upgrade Complete!** Maine yeh nayi baat/rule apne system mein save kar li hai:\n> "${newInfo}"\n\nAb main aage se iska dhyan rakhunga.`;
-  }
-
-  // 2. Teach a new stock alias: "Stock jodo: zomato = ZOMATO.NS"
-  const stockMatch = text.match(/^(?:jarvis\s+)?(?:stock jodo|add stock)\s*[:\-]\s*([a-zA-Z0-9\s]+)\s*=\s*([a-zA-Z0-9._-]+)$/i);
-  if (stockMatch) {
-    const name = stockMatch[1].trim().toLowerCase();
-    const symbol = stockMatch[2].trim().toUpperCase();
-    const mem = loadMemory();
-    mem.customStocks[name] = symbol;
-    saveMemory(mem);
-    return `✅ **Stock Module Upgraded!** Ab aap jab bhi **"${name}"** puchenge, main sidhe **${symbol}** ka live data aur RSI nikalunga.`;
-  }
-
-  // 3. Show current upgrades/memory: "Jarvis memory dikhao" or "Show upgrades"
-  if (/^(?:jarvis\s+)?(?:memory dikhao|show memory|show upgrades|kya sikha hai)$/i.test(text)) {
-    const mem = loadMemory();
+    return [
+      "Self-Upgrade Complete! Maine yeh nayi baat apne system mein save kar li hai:",
+      `"${newInfo}"`,
+      "",
