@@ -294,26 +294,89 @@ function getImageParts(body) {
   ];
 }
 
+
 // ----------------------------------------------------------------------------
-// 5. FAST GEMINI INTERACTIONS ENGINE
+// 5. FAST GEMINI + OPENROUTER FALLBACK ENGINE
 // ----------------------------------------------------------------------------
 async function askGemini(prompt, imageParts = [], history = []) {
   const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
-    throw new Error("GEMINI_API_KEY is not configured.");
-  }
-
-  if (!/^[a-zA-Z0-9._-]+$/.test(MODEL_NAME)) {
-    throw new Error("GEMINI_MODEL is invalid. Check server environment.");
-  }
-
+  const openRouterKey = process.env.OPENROUTER_API_KEY;
   const validHistory = sanitizeHistory(history);
-  const historyText = validHistory
-    .map((item) => {
-      const role = item.role === "model" ? "Assistant" : "User";
-// ============================================================================
-// JARVIS AI - PART 2 OF 3: CRYPTO, STOCKS + RSI (DUAL ENGINE) & INDICES
-// ============================================================================
+
+  // 1. पहला प्रयास: Gemini API
+  if (apiKey) {
+    try {
+      const ai = new GoogleGenAI({ apiKey });
+      const contents = validHistory.map((item) => ({
+        role: item.role,
+        parts: [{ text: item.content }],
+      }));
+
+      const currentParts = [{ text: prompt }];
+      if (imageParts.length > 0) {
+        imageParts.forEach((img) => {
+          currentParts.push({
+            inlineData: { data: img.data, mimeType: img.mime_type },
+          });
+        });
+      }
+      contents.push({ role: "user", parts: currentParts });
+
+      const response = await ai.models.generateContent({
+        model: MODEL_NAME,
+        contents,
+        config: {
+          systemInstruction: getDynamicSystemInstruction(),
+        },
+      });
+
+      if (response && response.text) {
+        return response.text;
+      }
+    } catch (geminiError) {
+      console.warn("Gemini व्यस्त है, OpenRouter पर स्विच कर रहे हैं...", geminiError.message);
+    }
+  }
+
+  // 2. दूसरा प्रयास (Fallback): OpenRouter Free Model
+  if (openRouterKey) {
+    try {
+      const orMessages = [
+        { role: "system", content: getDynamicSystemInstruction() },
+        ...validHistory.map((item) => ({
+          role: item.role === "model" ? "assistant" : "user",
+          content: item.content,
+        })),
+        { role: "user", content: prompt },
+      ];
+
+      const orRes = await fetch("https://openrouter.ai", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${openRouterKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          model: "meta-llama/llama-3.3-70b-instruct:free",
+          messages: orMessages,
+        }),
+      });
+
+      if (!orRes.ok) {
+        throw new Error(`OpenRouter HTTP ${orRes.status}`);
+      }
+
+      const orData = await orRes.json();
+      if (orData.choices?.[0]?.message?.content) {
+        return orData.choices[0].message.content;
+      }
+    } catch (orError) {
+      console.error("OpenRouter भी फेल हो गया:", orError.message);
+    }
+  }
+
+  throw new Error("अभी सभी AI सर्वर व्यस्त हैं। कृपया थोड़ी देर बाद प्रयास करें।");
+}
 
 // ----------------------------------------------------------------------------
 // 6. CRYPTO LIVE PRICES (CACHED FOR 45 SECONDS)
