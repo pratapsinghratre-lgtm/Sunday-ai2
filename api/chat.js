@@ -441,7 +441,121 @@ function buildCryptoReply(data) {
     .filter(Boolean)
     .join("\n");
 }
+// ----------------------------------------------------------------------------
+// 6B. DELTA EXCHANGE LIVE FIBONACCI & 2.6 FORMULA ENGINE
+// ----------------------------------------------------------------------------
+function detectDeltaFibRequest(message) {
+  const text = String(message || "").toLowerCase();
+  const asksFib = /\b(fib|fibonacci|2\.6|retracement|swing|golden|लेवल|फिबोनाची)\b/.test(text);
+  const asksDelta = /\b(delta|btc|bitcoin|eth|ethereum|sol|solana|xrp|doge|crypto)\b/.test(text);
 
+  if (!asksFib && !asksDelta) return null;
+  if (!asksFib) return null; // सिर्फ सामान्य कीमत पूछने पर पुराना CoinGecko चलेगा
+
+  // कॉइन सिंबल पहचानना
+  let symbol = "BTCUSD";
+  if (/\b(eth|ethereum)\b/.test(text)) symbol = "ETHUSD";
+  else if (/\b(sol|solana)\b/.test(text)) symbol = "SOLUSD";
+  else if (/\b(xrp|ripple)\b/.test(text)) symbol = "XRPUSD";
+  else if (/\b(doge|dogecoin)\b/.test(text)) symbol = "DOGEUSD";
+  else {
+    const customPair = text.match(/\b([a-z]{2,8}usd)\b/i);
+    if (customPair) symbol = customPair[1].toUpperCase();
+  }
+
+  // टाइमफ्रेम (Resolution) पहचानना
+  let resolution = "1h";
+  let lookbackHours = 72;
+  if (/\b(5m|5 min|5 मिनट)\b/.test(text)) { resolution = "5m"; lookbackHours = 12; }
+  else if (/\b(15m|15 min|15 मिनट)\b/.test(text)) { resolution = "15m"; lookbackHours = 24; }
+  else if (/\b(4h|4 hour|4 घंटे)\b/.test(text)) { resolution = "4h"; lookbackHours = 168; }
+  else if (/\b(1d|daily|day|1 दिन)\b/.test(text)) { resolution = "1d"; lookbackHours = 720; }
+
+  return { symbol, resolution, lookbackHours };
+}
+
+async function getDeltaFibonacciData({ symbol, resolution, lookbackHours }) {
+  const cacheKey = `delta_fib_${symbol}_${resolution}`;
+  const cached = getCache(cacheKey);
+  if (cached) return cached;
+
+  const endTime = Math.floor(Date.now() / 1000);
+  const startTime = endTime - lookbackHours * 3600;
+  const url = `https://delta.exchange{encodeURIComponent(
+    symbol
+  )}&resolution=${encodeURIComponent(resolution)}&start=${startTime}&end=${endTime}`;
+
+  const data = await fetchJSON(url);
+  if (!data?.success || !Array.isArray(data.result) || data.result.length < 5) {
+    throw new Error(`Delta Exchange पर ${symbol} का डेटा उपलब्ध नहीं है।`);
+  }
+
+  // Delta API नई कैंडल सबसे पहले भेजती है, इसलिए सीधा (reverse) करें
+  const candles = [...data.result].reverse();
+
+  let swingHigh = -Infinity;
+  let swingLow = Infinity;
+  let highIdx = 0;
+  let lowIdx = 0;
+
+  candles.forEach((c, idx) => {
+    const h = Number(c.high);
+    const l = Number(c.low);
+    if (Number.isFinite(h) && h > swingHigh) { swingHigh = h; highIdx = idx; }
+    if (Number.isFinite(l) && l < swingLow) { swingLow = l; lowIdx = idx; }
+  });
+
+  const currentPrice = Number(candles[candles.length - 1].close);
+  const diff = swingHigh - swingLow;
+
+  let trend, fib382, fib500, fib618;
+  if (highIdx > lowIdx) {
+    trend = "Uptrend (तेज़ी के बाद नीचे के सपोर्ट लेवल्स)";
+    fib382 = swingHigh - diff * 0.382;
+    fib500 = swingHigh - diff * 0.500;
+    fib618 = swingHigh - diff * 0.618;
+  } else {
+    trend = "Downtrend (गिरावट के बाद ऊपर के रेजिस्टेंस लेवल्स)";
+    fib382 = swingLow + diff * 0.382;
+    fib500 = swingLow + diff * 0.500;
+    fib618 = swingLow + diff * 0.618;
+  }
+
+  const report = {
+    symbol,
+    resolution,
+    trend,
+    currentPrice,
+    swingHigh,
+    swingLow,
+    rangeDiff: diff,
+    formula26Target: diff / 2.6,
+    fib382,
+    fib500,
+    fib618,
+  };
+
+  setCache(cacheKey, report, 45);
+  return report;
+}
+
+function buildDeltaFibReply(r) {
+  return [
+    `📊 **Delta Exchange Live Fibonacci (${r.symbol} | ${r.resolution})**`,
+    `• **मार्केट ट्रेंड:** ${r.trend}`,
+    `• **Current Price:** $${safeNumber(r.currentPrice, 2)}`,
+    `• **Swing High:** $${safeNumber(r.swingHigh, 2)}`,
+    `• **Swing Low:** $${safeNumber(r.swingLow, 2)}`,
+    "",
+    `🎯 **मुख्य Fibonacci लेवल्स:**`,
+    `• **0.382 (2.6 Formula लेवल):** $${safeNumber(r.fib382, 2)}`,
+    `• **0.500 (50% मिड लेवल):** $${safeNumber(r.fib500, 2)}`,
+    `• **0.618 (Golden Zone):** $${safeNumber(r.fib618, 2)}`,
+    "",
+    `🧮 **2.6 Maths कैलकुलेशन:** कुल रेंज $${safeNumber(r.rangeDiff, 2)} ÷ 2.6 = **$${safeNumber(r.formula26Target, 2)}** पॉइंट्स का मूव।`,
+    `🕒 *Checked: ${formatTime(new Date())} (यह केवल शैक्षणिक जानकारी है, बिना Stop-Loss ट्रेड न लें।)*`,
+  ].join("\n");
+}
 // ----------------------------------------------------------------------------
 // 7. STOCK SYMBOLS & RSI CALCULATOR (BASE + SELF-UPGRADED CUSTOM STOCKS)
 // ----------------------------------------------------------------------------
