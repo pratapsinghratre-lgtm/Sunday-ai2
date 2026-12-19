@@ -977,3 +977,63 @@ module.exports = async function handler(req, res) {
     // Step 2: Crypto Prices (Cached)
     if (asksForCrypto(message)) {
       try {
+   // Delta Exchange India से लाइव कैंडल डेटा लाकर Fibonacci निकालने वाला फंक्शन
+async function getDeltaFibonacci(symbol = "BTCUSD", resolution = "1h", lookbackHours = 72) {
+  const endTime = Math.floor(Date.now() / 1000);
+  const startTime = endTime - (lookbackHours * 3600);
+  const url = `https://delta.exchange{symbol.toUpperCase()}&resolution=${resolution}&start=${startTime}&end=${endTime}`;
+
+  try {
+    const res = await fetch(url);
+    const data = await res.json();
+
+    if (!data.success || !data.result || data.result.length === 0) {
+      return JSON.stringify({ error: `Delta Exchange से डेटा नहीं मिला: ${symbol}` });
+    }
+
+    // API नई कैंडल पहले भेजती है, इसलिए सीधा (reverse) करें
+    const candles = data.result.reverse();
+
+    let swingHigh = -Infinity;
+    let swingLow = Infinity;
+    let highIdx = 0;
+    let lowIdx = 0;
+
+    candles.forEach((c, idx) => {
+      const h = parseFloat(c.high);
+      const l = parseFloat(c.low);
+      if (h > swingHigh) { swingHigh = h; highIdx = idx; }
+      if (l < swingLow) { swingLow = l; lowIdx = idx; }
+    });
+
+    const currentPrice = parseFloat(candles[candles.length - 1].close);
+    const diff = swingHigh - swingLow;
+
+    let trend, fib382, fib500, fib618;
+    if (highIdx > lowIdx) {
+      trend = "Uptrend (तेज़ी के बाद पुलबैक)";
+      fib382 = swingHigh - (diff * 0.382);
+      fib500 = swingHigh - (diff * 0.500);
+      fib618 = swingHigh - (diff * 0.618);
+    } else {
+      trend = "Downtrend (गिरावट के बाद उछाल)";
+      fib382 = swingLow + (diff * 0.382);
+      fib500 = swingLow + (diff * 0.500);
+      fib618 = swingLow + (diff * 0.618);
+    }
+
+    return JSON.stringify({
+      symbol: symbol.toUpperCase(),
+      timeframe: resolution,
+      trend: trend,
+      current_price: currentPrice.toFixed(2),
+      swing_high: swingHigh.toFixed(2),
+      swing_low: swingLow.toFixed(2),
+      fib_0_382_or_2_6_level: fib382.toFixed(2),
+      fib_0_500: fib500.toFixed(2),
+      fib_0_618_golden_zone: fib618.toFixed(2)
+    });
+  } catch (err) {
+    return JSON.stringify({ error: err.message });
+  }
+}
