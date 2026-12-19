@@ -1151,3 +1151,13 @@ async function getDeltaFibonacci(symbol = "BTCUSD", resolution = "1h", lookbackH
     return JSON.stringify({ error: err.message });
   }
 }
+// Delta Exchange Fibonacci चेक (इसे asksForCrypto से ऊपर रखें)
+const deltaFibReq = detectDeltaFibRequest(message);
+if (deltaFibReq) {
+  try {
+    const fibReport = await getDeltaFibonacciData(deltaFibReq);
+    return sendJSON(res, 200, { reply: buildDeltaFibReply(fibReport) });
+  } catch (err) {
+    return sendJSON(res, 200, { reply: `⚠️ ${err.message}` });
+  }
+}
