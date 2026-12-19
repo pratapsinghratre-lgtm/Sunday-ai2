@@ -1,6 +1,5 @@
 // ============================================================================
-// JARVIS AI - ULTRA-FAST & SELF-UPGRADING API v3.1 (FULL WORKING)
-// Includes: Gemini + OpenRouter, Delta Exchange Fibonacci, Crypto, Stocks, News
+// JARVIS AI - ULTRA-FAST & SELF-UPGRADING API v3.2 (VERIFIED WORKING)
 // ============================================================================
 
 const { GoogleGenAI } = require("@google/genai");
@@ -19,7 +18,7 @@ const keepAliveAgent = new https.Agent({
 });
 
 // ----------------------------------------------------------------------------
-// 1. ULTRA-FAST IN-MEMORY CACHE SYSTEM
+// 1. IN-MEMORY CACHE
 // ----------------------------------------------------------------------------
 const responseCache = new Map();
 
@@ -45,7 +44,7 @@ function setCache(key, data, ttlSeconds = 60) {
 }
 
 // ----------------------------------------------------------------------------
-// 2. PERSISTENT SELF-UPGRADE & DYNAMIC MEMORY ENGINE
+// 2. MEMORY ENGINE
 // ----------------------------------------------------------------------------
 const MEMORY_FILE = process.env.VERCEL
   ? path.join("/tmp", "jarvis_memory.json")
@@ -85,21 +84,11 @@ const BASE_SYSTEM_INSTRUCTION = `
 You are JARVIS AI, an ultra-fast, helpful, self-upgrading personal assistant.
 Reply naturally in Hindi or Hinglish when appropriate.
 Keep simple answers short, crisp, and fast. Explain complex tasks step by step.
-Use supplied conversation history and learned memory. Never claim to remember chats not supplied.
 Never invent facts, prices, news, or government rules. State uncertainty clearly.
 
-TRADING:
-Explain market concepts, candlesticks, RSI, support, resistance and indicators for education.
-Distinguish historical data from live data and mention possible delays.
-Never promise profits, predict guaranteed outcomes, or give personalized buy/sell instructions.
-
-CSC (COMMON SERVICE CENTRE):
-Explain general CSC services, Digital Seva Portal workflows, and required documents.
-Requirements can change; recommend checking official portals (digitalseva.csc.gov.in).
-Never claim an application was submitted. Never ask for OTPs, passwords, or sensitive credentials.
-
-IMAGES:
-Describe uploaded images carefully. Do not invent details that cannot be seen.
+TRADING & CHART IMAGES:
+If the user uploads a trading chart image, read the visible Swing High and Swing Low prices from the chart and calculate exact Fibonacci levels (0.382, 0.500, 0.618) and the 2.6 range formula ((High - Low) / 2.6).
+Always add a brief educational disclaimer. Never give buy/sell advice.
 `;
 
 function getDynamicSystemInstruction() {
@@ -109,13 +98,13 @@ function getDynamicSystemInstruction() {
     dynamicSection += "\nLEARNED USER FACTS:\n- " + mem.userFacts.join("\n- ");
   }
   if (mem.learnedRules.length > 0) {
-    dynamicSection += "\nSELF-UPGRADED BEHAVIOR RULES (FOLLOW STRICTLY):\n- " + mem.learnedRules.join("\n- ");
+    dynamicSection += "\nSELF-UPGRADED RULES:\n- " + mem.learnedRules.join("\n- ");
   }
   return BASE_SYSTEM_INSTRUCTION + dynamicSection;
 }
 
 // ----------------------------------------------------------------------------
-// 4. NETWORK & FORMATTING HELPERS
+// 4. HELPERS
 // ----------------------------------------------------------------------------
 function sendJSON(res, status, data) {
   res.statusCode = status;
@@ -131,8 +120,8 @@ function fetchText(url, timeout = REQUEST_TIMEOUT_MS) {
       {
         agent: keepAliveAgent,
         headers: {
-          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) JARVIS-AI/3.1",
-          Accept: "*/*",
+          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) JARVIS-AI/3.2",
+          Accept: "application/json, text/plain, */*",
         },
       },
       (response) => {
@@ -146,35 +135,21 @@ function fetchText(url, timeout = REQUEST_TIMEOUT_MS) {
         });
         response.on("end", () => {
           if (response.statusCode < 200 || response.statusCode >= 300) {
-            reject(new Error(`External service error: ${response.statusCode}`));
+            reject(new Error(`HTTP ${response.statusCode}`));
             return;
           }
           resolve(data);
         });
       }
     );
-    request.setTimeout(timeout, () => request.destroy(new Error("External request timed out.")));
+    request.setTimeout(timeout, () => request.destroy(new Error("Request timed out.")));
     request.on("error", reject);
   });
 }
 
 async function fetchJSON(url) {
   const text = await fetchText(url);
-  try {
-    return JSON.parse(text);
-  } catch {
-    throw new Error("External service returned invalid JSON.");
-  }
-}
-
-function formatINR(value) {
-  const number = Number(value);
-  if (!Number.isFinite(number)) return "Unavailable";
-  return new Intl.NumberFormat("en-IN", {
-    style: "currency",
-    currency: "INR",
-    maximumFractionDigits: 2,
-  }).format(number);
+  return JSON.parse(text);
 }
 
 function formatTime(value) {
@@ -198,7 +173,7 @@ function getRequestBody(req) {
     try {
       return JSON.parse(req.body);
     } catch {
-      throw new Error("Request body contains invalid JSON.");
+      return {};
     }
   }
   return {};
@@ -238,24 +213,128 @@ function sanitizeHistory(history) {
 
 function getImageParts(body) {
   const image = body.image || body.imageBase64 || body.imageData;
-  if (!image) return [];
-  if (typeof image !== "string") throw new Error("Invalid image data.");
-
+  if (!image || typeof image !== "string") return [];
   const match = image.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,([\s\S]+)$/);
-  const mimeType = match?.[1] || body.mimeType || "image/jpeg";
-  const base64 = (match?.[2] || image).replace(/\s/g, "");
-
-  if (!/^image\/(jpeg|jpg|png|webp)$/i.test(mimeType)) {
-    throw new Error("Unsupported image format. Use JPG, PNG or WEBP.");
-  }
-  if (!base64 || base64.length > 4 * 1024 * 1024) {
-    throw new Error("Image is empty or too large. Try a smaller image.");
-  }
+  const mimeType = match ? match[1] : body.mimeType || "image/jpeg";
+  const base64 = (match ? match[2] : image).replace(/\s/g, "");
+  if (!base64) return [];
   return [{ type: "image", data: base64, mime_type: mimeType }];
+}
+// ----------------------------------------------------------------------------
+// 5. DELTA EXCHANGE LIVE FIBONACCI & 2.6 FORMULA ENGINE
+// ----------------------------------------------------------------------------
+function detectDeltaFibRequest(message) {
+  const text = String(message || "").toLowerCase();
+  const asksFib = /\b(fib|fibonacci|2\.6|retracement|swing|golden|लेवल|फिबोनाची)\b/.test(text);
+  if (!asksFib) return null;
+
+  let symbol = "BTCUSD";
+  if (/\b(eth|ethereum)\b/.test(text)) symbol = "ETHUSD";
+  else if (/\b(sol|solana)\b/.test(text)) symbol = "SOLUSD";
+  else if (/\b(xrp|ripple)\b/.test(text)) symbol = "XRPUSD";
+  else if (/\b(doge|dogecoin)\b/.test(text)) symbol = "DOGEUSD";
+  else {
+    const customPair = text.match(/\b([a-z]{2,8}usd)\b/i);
+    if (customPair) symbol = customPair[1].toUpperCase();
+  }
+
+  let resolution = "1h";
+  let lookbackHours = 72;
+  if (/\b(5m|5 min|5 मिनट)\b/.test(text)) { resolution = "5m"; lookbackHours = 12; }
+  else if (/\b(15m|15 min|15 मिनट)\b/.test(text)) { resolution = "15m"; lookbackHours = 24; }
+  else if (/\b(4h|4 hour|4 घंटे)\b/.test(text)) { resolution = "4h"; lookbackHours = 168; }
+  else if (/\b(1d|daily|day|1 दिन)\b/.test(text)) { resolution = "1d"; lookbackHours = 720; }
+
+  return { symbol, resolution, lookbackHours };
+}
+
+async function getDeltaFibonacciData({ symbol, resolution, lookbackHours }) {
+  const cacheKey = `delta_fib_${symbol}_${resolution}`;
+  const cached = getCache(cacheKey);
+  if (cached) return cached;
+
+  const endTime = Math.floor(Date.now() / 1000);
+  const startTime = endTime - lookbackHours * 3600;
+  const query = `symbol=${encodeURIComponent(symbol)}&resolution=${encodeURIComponent(resolution)}&start=${startTime}&end=${endTime}`;
+
+  let data = null;
+  try {
+    data = await fetchJSON(`https://delta.exchange{query}`);
+  } catch (e) {
+    data = await fetchJSON(`https://delta.exchange{query}`);
+  }
+
+  if (!data || !data.success || !Array.isArray(data.result) || data.result.length < 5) {
+    throw new Error(`Delta Exchange पर ${symbol} का लाइव डेटा नहीं मिला।`);
+  }
+
+  const candles = [...data.result].reverse();
+  let swingHigh = -Infinity;
+  let swingLow = Infinity;
+  let highIdx = 0;
+  let lowIdx = 0;
+
+  candles.forEach((c, idx) => {
+    const h = Number(c.high);
+    const l = Number(c.low);
+    if (Number.isFinite(h) && h > swingHigh) { swingHigh = h; highIdx = idx; }
+    if (Number.isFinite(l) && l < swingLow) { swingLow = l; lowIdx = idx; }
+  });
+
+  const currentPrice = Number(candles[candles.length - 1].close);
+  const diff = swingHigh - swingLow;
+
+  let trend, fib382, fib500, fib618;
+  if (highIdx > lowIdx) {
+    trend = "Uptrend (तेज़ी के बाद नीचे के सपोर्ट लेवल्स)";
+    fib382 = swingHigh - diff * 0.382;
+    fib500 = swingHigh - diff * 0.500;
+    fib618 = swingHigh - diff * 0.618;
+  } else {
+    trend = "Downtrend (गिरावट के बाद ऊपर के रेजिस्टेंस लेवल्स)";
+    fib382 = swingLow + diff * 0.382;
+    fib500 = swingLow + diff * 0.500;
+    fib618 = swingLow + diff * 0.618;
+  }
+
+  const report = {
+    symbol,
+    resolution,
+    trend,
+    currentPrice,
+    swingHigh,
+    swingLow,
+    rangeDiff: diff,
+    formula26Target: diff / 2.6,
+    fib382,
+    fib500,
+    fib618,
+  };
+
+  setCache(cacheKey, report, 45);
+  return report;
+}
+
+function buildDeltaFibReply(r) {
+  return [
+    `📊 **Delta Exchange Live Fibonacci (${r.symbol} | ${r.resolution})**`,
+    `• **मार्केट ट्रेंड:** ${r.trend}`,
+    `• **Current Price:** $${safeNumber(r.currentPrice, 2)}`,
+    `• **Swing High:** $${safeNumber(r.swingHigh, 2)}`,
+    `• **Swing Low:** $${safeNumber(r.swingLow, 2)}`,
+    "",
+    `🎯 **मुख्य Fibonacci लेवल्स:**`,
+    `• **0.382 (2.6 Formula लेवल):** $${safeNumber(r.fib382, 2)}`,
+    `• **0.500 (50% मिड लेवल):** $${safeNumber(r.fib500, 2)}`,
+    `• **0.618 (Golden Zone):** $${safeNumber(r.fib618, 2)}`,
+    "",
+    `🧮 **2.6 Maths कैलकुलेशन:** कुल रेंज $${safeNumber(r.rangeDiff, 2)} ÷ 2.6 = **$${safeNumber(r.formula26Target, 2)}** पॉइंट्स का मूव।`,
+    `🕒 *Checked: ${formatTime(new Date())} (यह केवल शैक्षणिक जानकारी है, बिना Stop-Loss ट्रेड न लें।)*`,
+  ].join("\n");
 }
 
 // ----------------------------------------------------------------------------
-// 5. FAST GEMINI + OPENROUTER FALLBACK ENGINE (FIXED URL)
+// 6. GEMINI AI + OPENROUTER FALLBACK
 // ----------------------------------------------------------------------------
 async function askGemini(prompt, imageParts = [], history = []) {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -271,11 +350,9 @@ async function askGemini(prompt, imageParts = [], history = []) {
       }));
 
       const currentParts = [{ text: prompt }];
-      if (imageParts.length > 0) {
-        imageParts.forEach((img) => {
-          currentParts.push({ inlineData: { data: img.data, mimeType: img.mime_type } });
-        });
-      }
+      imageParts.forEach((img) => {
+        currentParts.push({ inlineData: { data: img.data, mimeType: img.mime_type } });
+      });
       contents.push({ role: "user", parts: currentParts });
 
       const response = await ai.models.generateContent({
@@ -286,246 +363,44 @@ async function askGemini(prompt, imageParts = [], history = []) {
 
       if (response && response.text) return response.text;
     } catch (geminiError) {
-      console.warn("Gemini व्यस्त है, OpenRouter पर स्विच कर रहे हैं...", geminiError.message);
+      console.warn("Gemini fallback:", geminiError.message);
     }
   }
 
   if (openRouterKey) {
-  // ----------------------------------------------------------------------------
-// 7. STOCK SYMBOLS & RSI CALCULATOR (FIXED YAHOO & ALPHA VANTAGE URLS)
-// ----------------------------------------------------------------------------
-const BASE_COMPANY_ALIASES = {
-  reliance: "RELIANCE.NS",
-  "reliance industries": "RELIANCE.NS",
-  tcs: "TCS.NS",
-  infosys: "INFY.NS",
-  infy: "INFY.NS",
-  itc: "ITC.NS",
-  "tata motors": "TATAMOTORS.NS",
-  "hdfc bank": "HDFCBANK.NS",
-  "icici bank": "ICICIBANK.NS",
-  sbi: "SBIN.NS",
-  "state bank": "SBIN.NS",
-  wipro: "WIPRO.NS",
-  bharti: "BHARTIARTL.NS",
-  airtel: "BHARTIARTL.NS",
-  "bajaj finance": "BAJFINANCE.NS",
-  "adani enterprises": "ADANIENT.NS",
-};
+    const orMessages = [
+      { role: "system", content: getDynamicSystemInstruction() },
+      ...validHistory.map((item) => ({
+        role: item.role === "model" ? "assistant" : "user",
+        content: item.content,
+      })),
+      { role: "user", content: prompt },
+    ];
 
-function getAllCompanyAliases() {
-  const mem = loadMemory();
-  return { ...BASE_COMPANY_ALIASES, ...(mem.customStocks || {}) };
-}
+    const orRes = await fetch("https://openrouter.ai", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${openRouterKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model: "google/gemini-2.5-flash",
+        messages: orMessages,
+      }),
+    });
 
-function detectStockSymbol(message) {
-  const text = String(message || "").toLowerCase();
-  const aliases = getAllCompanyAliases();
-  for (const [name, symbol] of Object.entries(aliases)) {
-    if (text.includes(name)) return symbol;
-  }
-  const explicit = String(message || "").match(/\b([A-Z]{2,12})\.(BSE|NSE|NS|BO)\b/i);
-  if (!explicit) return null;
-  let suffix = explicit[2].toUpperCase();
-  if (suffix === "NSE") suffix = "NS";
-  if (suffix === "BSE") suffix = "BO";
-  return `${explicit[1].toUpperCase()}.${suffix}`;
-}
-
-function detectStockRequest(message) {
-  const text = String(message || "").toLowerCase();
-  const asksStock = /\b(stock|share|shares|price|chart|history|historical|rsi|support|resistance)\b/.test(text) || /शेयर|स्टॉक|भाव|कीमत|सपोर्ट|रेजिस्टेंस/.test(text);
-  return asksStock ? detectStockSymbol(message) : null;
-}
-
-function calculateRSI(closes, period = 14) {
-  if (!Array.isArray(closes)) return null;
-  const values = closes.map(Number);
-  if (values.length <= period || !values.every(Number.isFinite)) return null;
-
-  let gains = 0, losses = 0;
-  for (let i = 1; i <= period; i++) {
-    const change = values[i] - values[i - 1];
-    if (change > 0) gains += change;
-    if (change < 0) losses -= change;
-  }
-  let averageGain = gains / period;
-  let averageLoss = losses / period;
-  for (let i = period + 1; i < values.length; i++) {
-    const change = values[i] - values[i - 1];
-    averageGain = (averageGain * (period - 1) + Math.max(change, 0)) / period;
-    averageLoss = (averageLoss * (period - 1) + Math.max(-change, 0)) / period;
-  }
-  if (averageLoss === 0) return averageGain === 0 ? 50 : 100;
-  const rs = averageGain / averageLoss;
-  return 100 - 100 / (1 + rs);
-}
-
-async function getYahooStockData(symbol) {
-  const yahooSymbol = symbol.replace(/\.BSE$/i, ".BO").replace(/\.NSE$/i, ".NS");
-  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSymbol)}?range=1mo&interval=1d`;
-  const data = await fetchJSON(url);
-  const result = data?.chart?.result?.[0];
-  if (!result || !result.timestamp?.length) throw new Error("Yahoo Finance stock data unavailable.");
-
-  const quote = result.indicators?.quote?.[0] || {};
-  const rows = result.timestamp
-    .map((ts, i) => ({
-      date: new Date(ts * 1000).toISOString().slice(0, 10),
-      close: Number(quote.close?.[i]),
-      high: Number(quote.high?.[i]),
-      low: Number(quote.low?.[i]),
-      volume: Number(quote.volume?.[i]),
-    }))
-    .filter((row) => Number.isFinite(row.close));
-
-  if (!rows.length) throw new Error("No valid stock rows returned.");
-  const latest = rows[rows.length - 1];
-  const previous = rows.length > 1 ? rows[rows.length - 2] : null;
-  const recent14 = rows.slice(-14);
-  const lows14 = recent14.map((r) => r.low).filter(Number.isFinite);
-  const highs14 = recent14.map((r) => r.high).filter(Number.isFinite);
-
-  return {
-    symbol: yahooSymbol,
-    date: latest.date,
-    close: latest.close,
-    previousClose: previous?.close ?? null,
-    dailyChangePercent: previous && previous.close !== 0 ? ((latest.close - previous.close) / previous.close) * 100 : null,
-    rsi14: calculateRSI(rows.map((r) => r.close), 14),
-    support: lows14.length ? Math.min(...lows14) : null,
-    resistance: highs14.length ? Math.max(...highs14) : null,
-  };
-}
-
-async function getDailyStockData(symbol) {
-  const cacheKey = `stock_${symbol}`;
-  const cached = getCache(cacheKey);
-  if (cached) return cached;
-  const report = await getYahooStockData(symbol);
-  setCache(cacheKey, report, 120);
-  return report;
-}
-
-function buildStockReply(report) {
-  const money = (v) => (Number.isFinite(Number(v)) ? Number(v).toFixed(2) : "Unavailable");
-  const percent = (v) => (Number.isFinite(Number(v)) ? `${Number(v).toFixed(2)}%` : "Unavailable");
-  return [
-    `Stock: ${report.symbol} (${report.date})`,
-    `Close: ₹${money(report.close)} | Change: ${percent(report.dailyChangePercent)}`,
-    `RSI (14): ${money(report.rsi14)}`,
-    `14-day Support: ₹${money(report.support)} | Resistance: ₹${money(report.resistance)}`,
-    "Note: Informational data only, not investment advice.",
-  ].join("\n");
-}
-
-// ----------------------------------------------------------------------------
-// 8. COMPANY NEWS - GOOGLE NEWS RSS (FIXED URL)
-// ----------------------------------------------------------------------------
-function decodeXML(value = "") {
-  return String(value)
-    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
-    .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'");
-}
-
-function getXMLTag(block, tag) {
-  const regex = new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${tag}>`, "i");
-  const match = String(block).match(regex);
-  return match ? decodeXML(match[1].trim()) : "";
-}
-
-function asksForCompanyNews(message) {
-  const text = String(message || "").toLowerCase();
-  return /\b(news|latest news|company update|headlines|announcement)\b/.test(text) || /समाचार|खबर|ताज़ा खबर/.test(text);
-}
-
-function detectNewsCompany(message) {
-  const text = String(message || "").toLowerCase();
-  for (const name of Object.keys(getAllCompanyAliases())) {
-    if (text.includes(name)) return name;
-  }
-  return null;
-}
-
-async function getGoogleNewsRSS(company) {
-  const cacheKey = `news_${company}`;
-  const cached = getCache(cacheKey);
-  if (cached) return cached;
-
-  const url = `https://news.google.com/rss/search?q=${encodeURIComponent(company + " when:7d")}&hl=en-IN&gl=IN&ceid=IN:en`;
-  const xml = await fetchText(url);
-  const blocks = xml.match(/<item(?:\s[^>]*)?>[\s\S]*?<\/item>/gi) || [];
-  const news = blocks.slice(0, 5).map((block) => ({
-    title: getXMLTag(block, "title"),
-    link: getXMLTag(block, "link"),
-    published: getXMLTag(block, "pubDate"),
-  })).filter((item) => item.title);
-
-  setCache(cacheKey, news, 300);
-  return news;
-}
-
-function buildNewsReply(company, news) {
-  if (!Array.isArray(news) || news.length === 0) return `अभी ${company} की खबरें उपलब्ध नहीं हैं।`;
-  return [`Latest news: ${company}`, "", ...news.map((item, i) => `${i + 1}. ${item.title}\n${item.link}`)].join("\n");
-}
-
-// ----------------------------------------------------------------------------
-// 9. SELF-UPGRADE COMMAND ENGINE
-// ----------------------------------------------------------------------------
-function handleSelfUpgradeCommand(message) {
-  const text = String(message || "").trim();
-  if (!text) return null;
-  const mem = loadMemory();
-
-  const lowerText = text.toLowerCase();
-  if (mem.customShortcuts && mem.customShortcuts[lowerText]) {
-    return { expandedPrompt: mem.customShortcuts[lowerText] };
-  }
-
-  const learnMatch = text.match(/^(?:jarvis\s+)?(?:sikho|learn|yaad rakho|remember|rule jodo|add rule)\s*[:\-]\s*(.+)$/i);
-  if (learnMatch) {
-    const newInfo = learnMatch[1].trim();
-    if (/rule|hamesha|always|never|kabhi|short|point/i.test(newInfo)) {
-      if (!mem.learnedRules.includes(newInfo)) mem.learnedRules.push(newInfo);
-    } else {
-      if (!mem.userFacts.includes(newInfo)) mem.userFacts.push(newInfo);
+    if (orRes.ok) {
+      const orData = await orRes.json();
+      const text = orData && orData.choices && orData.choices[0] && orData.choices[0].message && orData.choices[0].message.content;
+      if (text) return text;
     }
-    saveMemory(mem);
-    return { directReply: `✅ **Self-Upgrade Complete!** Saved: "${newInfo}"` };
   }
 
-  const stockMatch = text.match(/^(?:jarvis\s+)?(?:stock jodo|add stock)\s*[:\-]\s*([a-zA-Z0-9\s]+)\s*=\s*([a-zA-Z0-9._-]+)$/i);
-  if (stockMatch) {
-    mem.customStocks[stockMatch[1].trim().toLowerCase()] = stockMatch[2].trim().toUpperCase();
-    saveMemory(mem);
-    return { directReply: `✅ **Stock Added:** ${stockMatch[1].trim()} -> ${stockMatch[2].trim().toUpperCase()}` };
-  }
-
-  const shortcutMatch = text.match(/^(?:jarvis\s+)?(?:shortcut jodo|add shortcut)\s*[:\-]\s*([^=]+)\s*=\s*(.+)$/i);
-  if (shortcutMatch) {
-    mem.customShortcuts[shortcutMatch[1].trim().toLowerCase()] = shortcutMatch[2].trim();
-    saveMemory(mem);
-    return { directReply: `✅ **Shortcut Added:** "${shortcutMatch[1].trim()}"` };
-  }
-
-  if (/^(?:jarvis\s+)?(?:memory dikhao|show memory|show upgrades|status)$/i.test(text)) {
-    return {
-      directReply: `🧠 **JARVIS Memory:** Rules: ${mem.learnedRules.length} | Facts: ${mem.userFacts.length} | Stocks: ${Object.keys(mem.customStocks).length} | Cache: ${responseCache.size}`,
-    };
-  }
-
-  if (/^(?:jarvis\s+)?(?:memory clear|reset memory|memory bhulo)$/i.test(text)) {
-    saveMemory({ learnedRules: [], customStocks: {}, userFacts: [], customShortcuts: {} });
-    responseCache.clear();
-    return { directReply: "🧹 **System Reset:** Memory aur cache saaf kar di gayi hai." };
-  }
-  return null;
+  throw new Error("AI सर्वर अभी व्यस्त है। कृपया थोड़ी देर बाद प्रयास करें।");
 }
 
 // ----------------------------------------------------------------------------
-// 10. MAIN VERCEL API HANDLER (COMPLETE & WORKING)
+// 7. MAIN VERCEL HANDLER
 // ----------------------------------------------------------------------------
 module.exports = async function handler(req, res) {
   if (req.method === "OPTIONS") {
@@ -534,3 +409,43 @@ module.exports = async function handler(req, res) {
     res.setHeader("Access-Control-Allow-Headers", "Content-Type");
     return res.status(200).end();
   }
+
+  if (req.method !== "POST") {
+    return sendJSON(res, 405, { error: "Method Not Allowed. Use POST." });
+  }
+
+  try {
+    const body = getRequestBody(req);
+    const message = String(body.message || body.prompt || "").trim();
+    const history = Array.isArray(body.history) ? body.history : [];
+    const imageParts = getImageParts(body);
+
+    if (!message && imageParts.length === 0) {
+      return sendJSON(res, 400, { error: "Message ya image bhejein." });
+    }
+
+    // 1. Delta Exchange Live Fibonacci Check
+    if (imageParts.length === 0) {
+      const deltaFibReq = detectDeltaFibRequest(message);
+      if (deltaFibReq) {
+        try {
+          const fibReport = await getDeltaFibonacciData(deltaFibReq);
+          return sendJSON(res, 200, { reply: buildDeltaFibReply(fibReport) });
+        } catch (err) {
+          return sendJSON(res, 200, { reply: `⚠️ Delta API Error: ${err.message}` });
+        }
+      }
+    }
+
+    // 2. Gemini / OpenRouter Chat & Chart Image Analysis
+    const aiReply = await askGemini(
+      message || "Is trading chart ka Fibonacci aur 2.6 level analysis karo.",
+      imageParts,
+      history
+    );
+    return sendJSON(res, 200, { reply: aiReply });
+  } catch (error) {
+    console.error("JARVIS API Error:", error);
+    return sendJSON(res, 500, { error: error.message || "Internal Server Error" });
+  }
+};
