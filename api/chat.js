@@ -210,16 +210,6 @@ function sanitizeHistory(history) {
   }
   return result;
 }
-
-function getImageParts(body) {
-  const image = body.image || body.imageBase64 || body.imageData;
-  if (!image || typeof image !== "string") return [];
-  const match = image.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,([\s\S]+)$/);
-  const mimeType = match ? match[1] : body.mimeType || "image/jpeg";
-  const base64 = (match ? match[2] : image).replace(/\s/g, "");
-  if (!base64) return [];
-  return [{ type: "image", data: base64, mime_type: mimeType }];
-}
 // ----------------------------------------------------------------------------
 // 5. DELTA EXCHANGE LIVE FIBONACCI & 2.6 FORMULA ENGINE
 // ----------------------------------------------------------------------------
@@ -449,3 +439,12 @@ module.exports = async function handler(req, res) {
     return sendJSON(res, 500, { error: error.message || "Internal Server Error" });
   }
 };
+function getImageParts(body) {
+  const image = body.image || body.imageBase64 || body.imageData;
+  if (!image || typeof image !== "string") return [];
+  const match = image.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,([\s\S]+)$/);
+  const mimeType = match ? match[1] : body.mimeType || "image/jpeg";
+  const base64 = (match ? match[2] : image).replace(/\s/g, "");
+  if (!base64) return [];
+  return [{ type: "image", data: base64, mime_type: mimeType }];
+}
